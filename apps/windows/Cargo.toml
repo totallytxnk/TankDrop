@@ -1,0 +1,12 @@
+[package]
+name = "tankdrop-windows"
+version = "0.1.0"
+edition = "2021"
+description = "TankDrop Windows shell (thin)"
+
+[dependencies]
+tankdrop-core = { path = "../../core" }
+
+[[bin]]
+name = "tankdrop-windows"
+path = "src/main.rs"

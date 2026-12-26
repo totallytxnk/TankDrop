@@ -1,0 +1,12 @@
+[package]
+name = "tankdrop-proto"
+version = "0.1.0"
+edition = "2021"
+description = "TankDrop wire / manifest schema types"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+base64 = "0.22"
+
+[dev-dependencies]
+serde_json = "1"

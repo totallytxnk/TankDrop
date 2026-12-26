@@ -1,0 +1,13 @@
+{
+  "name": "tankdrop-web-fallback",
+  "version": "0.1.0",
+  "description": "TankDrop embedded QR web fallback server + UI",
+  "private": true,
+  "scripts": {
+    "dev": "node src/server.js",
+    "dev:token": "TANKDROP_DEV_TOKEN=1 node src/server.js",
+    "lint": "echo 'lint: add eslint when toolchain confirmed'",
+    "start": "node src/server.js"
+  },
+  "dependencies": {}
+}

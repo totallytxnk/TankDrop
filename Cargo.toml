@@ -1,0 +1,14 @@
+[workspace]
+members = [
+    "core",
+    "protocol",
+    "apps/windows",
+]
+
+resolver = "2"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3

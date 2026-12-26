@@ -1,0 +1,37 @@
+# Rust
+/target/
+**/*.rs.bak
+Cargo.lock
+
+# Node / web-fallback
+node_modules/
+web-fallback/dist/
+web-fallback/build/
+*.log
+npm-debug.log*
+
+# Android
+apps/android/.gradle/
+apps/android/build/
+apps/android/*/build/
+*.apk
+*.aab
+local.properties
+.idea/
+*.iml
+
+# Windows
+apps/windows/bin/
+apps/windows/obj/
+*.exe
+*.pdb
+*.user
+.vs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+*.code-workspace

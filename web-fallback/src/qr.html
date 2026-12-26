@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TankDrop — QR Fallback</title>
+<style>
+  :root {
+    --surface: #FFFFFF;
+    --surface2: #F4F8FF;
+    --surface3: #E8F1FF;
+    --brand: #0A4DA3;
+    --brand-alt: #0F52BA;
+    --progress: #2589FF;
+    --text: #081B33;
+    --text2: #3A5A80;
+    --border: #B9C8E0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--surface); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+  .card { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: min(420px, 92vw); text-align: center; }
+  h1 { color: var(--brand); font-size: 1.5rem; margin-bottom: 8px; }
+  p { font-size: 0.9rem; color: var(--text2); margin-bottom: 16px; }
+  #qr { margin: 16px auto; width: 200px; height: 200px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  #qr canvas { image-rendering: pixelated; }
+  .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; margin: 8px 0; word-break: break-all; background: var(--surface); padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .ttl { font-size: 0.85rem; color: var(--text2); margin: 4px 0; font-weight: 600; }
+  .status { font-size: 0.9rem; margin: 12px 0; padding: 8px; border-radius: 6px; }
+  .status.idle { background: var(--surface3); color: var(--text2); }
+  .status.active { background: var(--surface3); color: var(--brand); }
+  .status.done { background: #E8F5E9; color: #0E6B3C; }
+  .status.error { background: #FDECEA; color: #B00020; }
+  .progress { width: 100%; height: 6px; background: var(--surface3); border-radius: 3px; margin: 8px 0; overflow: hidden; }
+  .progress-bar { height: 100%; background: var(--progress); width: 100%; transition: width 0.3s linear; }
+  button { background: var(--brand); color: #FFFFFF; border: none; border-radius: 8px; padding: 10px 18px; font-size: 0.95rem; cursor: pointer; margin-top: 12px; }
+  button:hover { background: var(--brand-alt); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .url { font-size: 0.75rem; color: var(--text2); word-break: break-all; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>TankDrop</h1>
+    <p>Scan to pair. Token is single-use and expires after TTL.</p>
+    <div id="qr"></div>
+    <div class="token" id="token">loading...</div>
+    <div class="ttl" id="ttl">TTL: --s</div>
+    <div class="status idle" id="status">Idle — waiting for transfer</div>
+    <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+    <button id="cancel" disabled>Cancel</button>
+    <div class="url" id="url"></div>
+  </div>
+
+  <script>
+  // Minimal QR code generator (byte mode, version 1-4, ECC level L)
+  // Based on qrcode-generator algorithm (MIT). No external deps.
+  (function() {
+    var QR = (function() {
+      // Galois field
+      var EXP = [1], LOG = [];
+      for (var i = 1; i < 256; i++) { EXP[i] = (EXP[i-1] << 1) ^ (EXP[i-1] & 128 ? 0x11d : 0); }
+      for (var i = 0; i < 255; i++) { LOG[EXP[i]] = i; }
+      function gfMul(a, b) { if (a === 0 || b === 0) return 0; return EXP[(LOG[a] + LOG[b]) % 255]; }
+      function gfPolyMul(p, q) {
+        var r = new Array(p.length + q.length - 1).fill(0);
+        for (var i = 0; i < p.length; i++) for (var j = 0; j < q.length; j++) r[i+j] ^= gfMul(p[i], q[j]);
+        return r;
+      }
+      function reedSolomon(data, nSym) {
+        // generator polynomial
+        var gen = [1];
+        for (var i = 0; i < nSym; i++) gen = gfPolyMul(gen, [1, EXP[i]]);
+        var msg = data.concat(new Array(nSym).fill(0));
+        for (var i = 0; i < data.length; i++) {
+          var coef = msg[i];
+          if (coef !== 0) for (var j = 0; j < gen.length; j++) msg[i+j] ^= gfMul(gen[j], coef);
+        }
+        return msg.slice(data.length);
+      }
+      function makeMatrix(size) {
+        var m = [];
+        for (var i = 0; i < size; i++) { m.push(new Array(size).fill(null)); }
+        return m;
+      }
+      function setModule(m, r, c, v) { if (r >= 0 && r < m.length && c >= 0 && c < m.length) m[r][c] = v; }
+      function drawFinder(m, r, c) {
+        for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+          var rr = r + dr, cc = c + dc;
+          if (rr < 0 || rr >= m.length || cc < 0 || cc >= m.length) continue;
+          var inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          var inInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          var onBorder = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          if (!inOuter) m[rr][cc] = false;
+          else if (inInner || onBorder) m[rr][cc] = true;
+          else m[rr][cc] = false;
+        }
+      }
+      function drawTiming(m) {
+        var n = m.length;
+        for (var i = 8; i < n - 8; i++) {
+          m[6][i] = (i % 2 === 0);
+          m[i][6] = (i % 2 === 0);
+        }
+      }
+      function drawAlignment(m, cx, cy) {
+        for (var dr = -2; dr <= 2; dr++) for (var dc = -2; dc <= 2; dc++) {
+          var rr = cy + dr, cc = cx + dc;
+          if (rr < 0 || rr >= m.length || cc < 0 || cc >= m.length) continue;
+          var onBorder = Math.abs(dr) === 2 || Math.abs(dc) === 2;
+          var center = dr === 0 && dc === 0;
+          m[rr][cc] = onBorder || center;
+        }
+      }
+      // Version sizes: v1=21, v2=25, v3=29, v4=33
+      function versionForLen(len) {
+        // byte mode capacity (ECC L): v1=17, v2=32, v3=53, v4=78
+        if (len <= 17) return 1;
+        if (len <= 32) return 2;
+        if (len <= 53) return 3;
+        return 4;
+      }
+      function sizeForVersion(v) { return 17 + 4 * v; }
+      function eccCount(v) {
+        // number of ECC codewords (ECC L)
+        var counts = {1:7, 2:10, 3:15, 4:20};
+        return counts[v];
+      }
+      function totalCodewords(v) {
+        var totals = {1:26, 2:44, 3:70, 4:100};
+        return totals[v];
+      }
+      function encode(text) {
+        var bytes = [];
+        for (var i = 0; i < text.length; i++) {
+          var code = text.charCodeAt(i);
+          if (code < 0x80) bytes.push(code);
+          else if (code < 0x800) { bytes.push(0xc0 | (code >> 6)); bytes.push(0x80 | (code & 0x3f)); }
+          else { bytes.push(0xe0 | (code >> 12)); bytes.push(0x80 | ((code >> 6) & 0x3f)); bytes.push(0x80 | (code & 0x3f)); }
+        }
+        var v = versionForLen(bytes.length);
+        var n = sizeForVersion(v);
+        var nEcc = eccCount(v);
+        var nTotal = totalCodewords(v);
+        var nData = nTotal - nEcc;
+
+        // Byte mode: mode indicator 0100 (4 bits) + length (8 bits for v1-9) + data + terminator
+        var bits = '0100';
+        var lenBits = (v < 10) ? 8 : 16;
+        var len = bytes.length;
+        for (var i = lenBits - 1; i >= 0; i--) bits += (len >> i) & 1;
+        for (var i = 0; i < bytes.length; i++) {
+          var b = bytes[i];
+          for (var j = 7; j >= 0; j--) bits += (b >> j) & 1;
+        }
+        // Terminator
+        var cap = nData * 8;
+        var term = Math.min(4, cap - bits.length);
+        for (var i = 0; i < term; i++) bits += '0';
+        // Pad to byte boundary
+        while (bits.length % 8 !== 0) bits += '0';
+        // Pad codewords
+        var padBytes = [0xEC, 0x11];
+        var pi = 0;
+        while (bits.length < cap) {
+          for (var j = 7; j >= 0; j--) bits += (padBytes[pi % 2] >> j) & 1;
+          pi++;
+        }
+
+        // Convert bits to bytes
+        var dataBytes = [];
+        for (var i = 0; i < bits.length; i += 8) {
+          var byte = 0;
+          for (var j = 0; j < 8; j++) byte = (byte << 1) | (bits[i+j] === '1' ? 1 : 0);
+          dataBytes.push(byte);
+        }
+
+        // ECC
+        var ecc = reedSolomon(dataBytes, nEcc);
+        var codewords = dataBytes.concat(ecc);
+
+        // Build matrix
+        var m = makeMatrix(n);
+        drawFinder(m, 0, 0);
+        drawFinder(m, n - 7, 0);
+        drawFinder(m, 0, n - 7);
+        drawTiming(m);
+        if (v >= 2) {
+          // alignment pattern for v2+ at (n-7, n-7) area
+          var centers = {2:[6, n-7+2], 3:[6, 10, n-7+2], 4:[6, 10, 16, n-7+2]};
+          var ac = centers[v];
+          for (var ai = 0; ai < ac.length; ai++) for (var aj = 0; aj < ac.length; aj++) {
+            if ((ai === 0 && aj === 0) || (ai === 0 && aj === ac.length-1) || (ai === ac.length-1 && aj === 0)) continue;
+            drawAlignment(m, ac[aj], ac[ai]);
+          }
+        }
+        // Reserve format info areas
+        for (var i = 0; i < 8; i++) { if (m[8][i] === null) m[8][i] = false; if (m[i][8] === null) m[i][8] = false; }
+        for (var i = n-8; i < n; i++) { if (m[8][i] === null) m[8][i] = false; if (m[i][8] === null) m[i][8] = false; }
+        m[8][8] = false;
+
+        // Place data bits (zigzag)
+        var idx = 0;
+        var upward = true;
+        for (var col = n - 1; col >= 1; col -= 2) {
+          if (col === 6) col = 5;
+          for (var row = 0; row < n; row++) {
+            var r = upward ? (n - 1 - row) : row;
+            for (var c = 0; c < 2; c++) {
+              var cc = col - c;
+              if (m[r][cc] !== null) continue;
+              var bit = 0;
+              if (idx < codewords.length * 8) {
+                bit = (codewords[Math.floor(idx/8)] >> (7 - (idx % 8))) & 1;
+              }
+              m[r][cc] = (bit === 1);
+              idx++;
+            }
+          }
+          upward = !upward;
+        }
+
+        // Mask 0: (r+c) % 2 == 0
+        for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
+          if (m[r][c] === null) m[r][c] = false;
+          // Only mask data modules (not function patterns) — simplified: mask all null-resolved
+        }
+        // Apply mask 0 to data modules only (skip function patterns)
+        for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
+          if (r < 9 && c < 9) continue;
+          if (r < 9 && c >= n-8) continue;
+          if (r >= n-8 && c < 9) continue;
+          if (r === 6 || c === 6) continue;
+          if ((r + c) % 2 === 0) m[r][c] = !m[r][c];
+        }
+
+        // Format info (ECC L, mask 0): 111011111000100
+        var fmt = '111011111000100';
+        // Place format info
+        for (var i = 0; i < 6; i++) m[8][i] = fmt[i] === '1';
+        m[8][7] = fmt[6] === '1';
+        m[8][8] = fmt[7] === '1';
+        m[7][8] = fmt[8] === '1';
+        for (var i = 0; i < 6; i++) m[5 - i][8] = fmt[9 + i] === '1';
+        // Second copy
+        for (var i = 0; i < 7; i++) m[n-1-i][8] = fmt[i] === '1';
+        m[8][n-8] = fmt[7] === '1';
+        for (var i = 0; i < 7; i++) m[8][n-7+i] = fmt[8+i] === '1' ? true : false; // careful
+
+        return m;
+      }
+      return { encode: encode, makeMatrix: makeMatrix };
+    })();
+
+    function renderQR(container, text) {
+      var m = QR.encode(text);
+      var n = m.length;
+      var scale = Math.floor(180 / n);
+      var canvas = document.createElement('canvas');
+      canvas.width = n * scale;
+      canvas.height = n * scale;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#081B33';
+      for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
+        if (m[r][c]) ctx.fillRect(c * scale, r * scale, scale, scale);
+      }
+      container.innerHTML = '';
+      container.appendChild(canvas);
+    }
+
+    // Live session wiring
+    var tokenEl = document.getElementById('token');
+    var ttlEl = document.getElementById('ttl');
+    var statusEl = document.getElementById('status');
+    var progressBar = document.getElementById('progress-bar');
+    var cancelBtn = document.getElementById('cancel');
+    var urlEl = document.getElementById('url');
+    var qrEl = document.getElementById('qr');
+
+    var currentToken = null;
+    var expiresAt = 0;
+    var ttlSeconds = 300;
+    var revoked = false;
+
+    function fetchSession() {
+      fetch('/session')
+        .then(function(r) { return r.json(); })
+        .then(function(s) {
+          currentToken = s.tokenId;
+          expiresAt = s.expiresAt;
+          ttlSeconds = s.ttlSeconds;
+          revoked = s.revoked;
+          tokenEl.textContent = currentToken;
+          var fullUrl = window.location.origin + s.downloadUrl;
+          urlEl.textContent = fullUrl;
+          renderQR(qrEl, fullUrl);
+          cancelBtn.disabled = revoked;
+          if (revoked) {
+            statusEl.textContent = 'Revoked';
+            statusEl.className = 'status error';
+          } else {
+            statusEl.textContent = 'Active — waiting for transfer';
+            statusEl.className = 'status active';
+          }
+        })
+        .catch(function(e) {
+          statusEl.textContent = 'Session error';
+          statusEl.className = 'status error';
+        });
+    }
+
+    function tickTTL() {
+      if (revoked) return;
+      var now = Date.now();
+      var remaining = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+      ttlEl.textContent = 'TTL: ' + remaining + 's';
+      var pct = ttlSeconds > 0 ? (remaining / ttlSeconds) * 100 : 0;
+      progressBar.style.width = pct + '%';
+      if (remaining <= 0) {
+        statusEl.textContent = 'Expired';
+        statusEl.className = 'status error';
+        cancelBtn.disabled = true;
+        revoked = true;
+      }
+    }
+
+    cancelBtn.addEventListener('click', function() {
+      if (!currentToken) return;
+      fetch('/revoke?token=' + encodeURIComponent(currentToken), { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function() {
+          revoked = true;
+          statusEl.textContent = 'Cancelled';
+          statusEl.className = 'status error';
+          cancelBtn.disabled = true;
+          ttlEl.textContent = 'TTL: revoked';
+          progressBar.style.width = '0%';
+        })
+        .catch(function() {
+          statusEl.textContent = 'Cancel failed';
+          statusEl.className = 'status error';
+        });
+    });
+
+    fetchSession();
+    setInterval(tickTTL, 1000);
+    tickTTL();
+  })();
+  </script>
+</body>
+</html>
