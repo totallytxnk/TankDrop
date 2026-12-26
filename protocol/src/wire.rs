@@ -17,10 +17,22 @@ pub struct Hello {
 pub enum WireMsg {
     Hello(Hello),
     Manifest(Manifest),
-    Chunk { session_id: String, index: u64, data: Vec<u8> },
-    Ack { session_id: String, index: u64 },
-    Done { session_id: String },
-    Error { code: u16, message: String },
+    Chunk {
+        session_id: String,
+        index: u64,
+        data: Vec<u8>,
+    },
+    Ack {
+        session_id: String,
+        index: u64,
+    },
+    Done {
+        session_id: String,
+    },
+    Error {
+        code: u16,
+        message: String,
+    },
 }
 
 #[cfg(test)]
@@ -29,7 +41,12 @@ mod tests {
 
     #[test]
     fn hello_serializes() {
-        let h = Hello { protocol_version: 1, cert_fingerprint: "fp".into(), device_name: "dev".into(), supports_clipboard: false };
+        let h = Hello {
+            protocol_version: 1,
+            cert_fingerprint: "fp".into(),
+            device_name: "dev".into(),
+            supports_clipboard: false,
+        };
         let s = serde_json::to_string(&h).unwrap();
         assert!(s.contains("\"fp\""));
     }

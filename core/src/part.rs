@@ -26,7 +26,8 @@ pub fn long_path_prefix(path: &str) -> String {
     }
     if path.starts_with(r"\\") {
         // UNC long-path form
-        return format!(r"\\?\UNC{}", &path[2..]);
+        let rest = path.strip_prefix(r"\\").unwrap_or(path);
+        return format!(r"\\?\UNC{}", rest);
     }
     format!(r"\\?\{path}")
 }
@@ -35,9 +36,9 @@ pub fn long_path_prefix(path: &str) -> String {
 pub fn final_from_part(part_path: &Path) -> Option<PathBuf> {
     let file_name = part_path.file_name()?.to_string_lossy().to_string();
     // strip `.<session-id>`
-    let after_session = file_name.rsplitn(2, '.').nth(1)?;
+    let (base_with_part, _session) = file_name.rsplit_once('.')?;
     // strip `.part`
-    let base = after_session.strip_suffix(PART_SUFFIX)?;
+    let base = base_with_part.strip_suffix(PART_SUFFIX)?;
     let mut p = part_path.to_path_buf();
     p.set_file_name(base);
     Some(p)

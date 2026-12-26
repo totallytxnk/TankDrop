@@ -10,6 +10,6 @@ pub mod wire;
 mod tests {
     #[test]
     fn proto_smoke() {
-        assert!(true);
+        // smoke test: crate compiles
     }
 }

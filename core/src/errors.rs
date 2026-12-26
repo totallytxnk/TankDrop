@@ -22,7 +22,9 @@ impl std::fmt::Display for TankError {
             TankError::DiscoveryTimeout => write!(f, "discovery timeout"),
             TankError::InterfaceFlip => write!(f, "network interface flip detected"),
             TankError::CertFingerprintMismatch => write!(f, "certificate fingerprint mismatch"),
-            TankError::TrustScopeMismatch => write!(f, "trust scope mismatch (ssid/bssid/interface)"),
+            TankError::TrustScopeMismatch => {
+                write!(f, "trust scope mismatch (ssid/bssid/interface)")
+            }
             TankError::Io(e) => write!(f, "io error: {e}"),
             TankError::ShaMismatch => write!(f, "sha-256 verification mismatch"),
             TankError::ChunkOutOfOrder => write!(f, "chunk received out of order"),

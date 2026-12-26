@@ -179,3 +179,34 @@ tankdrop/
 
 - **Rust toolchain not installed** on this machine (no `rustc` / `cargo`). `Cargo.toml` files are authored but cannot be locally `cargo check`-verified. Install Rust (stable) + MSVC build tools for the Windows target before Phase 1.
 - **Android SDK/NDK partially present** (`adb` found); `javac` / `gradle` / `mvn` not found. Confirm SDK/NDK + UniFFI before Phase 2 APK builds.
+
+## Phase 2 Verification Steps (Gradle / NDK / Rust Android)
+
+When Android SDK/NDK and Rust Android targets are installed:
+
+1. Install Rust Android targets:
+   ```
+   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+   ```
+2. Install Android NDK (via Android Studio SDK Manager).
+3. Set ANDROID_NDK_HOME and CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER env vars.
+4. Build Rust core for Android:
+   ```
+   cargo build --target aarch64-linux-android -p tankdrop-core
+   ```
+5. Generate UniFFI Kotlin bindings:
+   ```
+   cargo run --bin uniffi-bindgen -- generate --language kotlin apps/android/tankdrop.udl
+   ```
+6. Copy .so to apps/android/src/main/jniLibs/arm64-v8a/.
+7. Build APK:
+   ```
+   cd apps/android && ./gradlew assembleDebug
+   ```
+8. Test on emulator: use 10.0.2.2 for host fallback server; cleartext enabled in debug manifest.
+9. Release: disable cleartext, enable TLS, sign APK.
+
+Assumptions:
+- Android SDK/NDK not yet installed on this machine (only adb present).
+- UniFFI bindgen not yet in workspace; add as build dependency in Phase 2.
+- Gradle wrapper not yet initialized; gradlew generated on first Android Studio sync.

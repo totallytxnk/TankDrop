@@ -34,6 +34,12 @@ pub struct ChunkMeta {
 
 impl Manifest {
     pub fn empty(root_name: impl Into<String>) -> Self {
-        Self { version: 1, root_name: root_name.into(), file_count: 0, total_bytes: 0, entries: vec![] }
+        Self {
+            version: 1,
+            root_name: root_name.into(),
+            file_count: 0,
+            total_bytes: 0,
+            entries: vec![],
+        }
     }
 }

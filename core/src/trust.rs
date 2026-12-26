@@ -106,11 +106,22 @@ impl PinStore {
     }
 
     pub fn pin(&mut self, record: PinRecord) {
-        self.pins.insert((record.peer_id.clone(), record.network_scope.clone()), record);
+        self.pins.insert(
+            (record.peer_id.clone(), record.network_scope.clone()),
+            record,
+        );
     }
 
-    pub fn verify(&self, peer_id: &str, network_scope: &str, cert_fingerprint: &str) -> crate::errors::TankResult<()> {
-        match self.pins.get(&(peer_id.to_string(), network_scope.to_string())) {
+    pub fn verify(
+        &self,
+        peer_id: &str,
+        network_scope: &str,
+        cert_fingerprint: &str,
+    ) -> crate::errors::TankResult<()> {
+        match self
+            .pins
+            .get(&(peer_id.to_string(), network_scope.to_string()))
+        {
             Some(rec) => {
                 if rec.cert_fingerprint != cert_fingerprint {
                     return Err(crate::errors::TankError::CertFingerprintMismatch);
@@ -125,11 +136,13 @@ impl PinStore {
     }
 
     pub fn is_pinned(&self, peer_id: &str, network_scope: &str) -> bool {
-        self.pins.contains_key(&(peer_id.to_string(), network_scope.to_string()))
+        self.pins
+            .contains_key(&(peer_id.to_string(), network_scope.to_string()))
     }
 
     pub fn remove(&mut self, peer_id: &str, network_scope: &str) {
-        self.pins.remove(&(peer_id.to_string(), network_scope.to_string()));
+        self.pins
+            .remove(&(peer_id.to_string(), network_scope.to_string()));
     }
 }
 

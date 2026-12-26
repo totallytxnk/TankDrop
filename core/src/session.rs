@@ -3,7 +3,7 @@
 use crate::discovery::Connection;
 use crate::errors::{TankError, TankResult};
 use crate::part::part_path;
-use crate::transfer::{PartWriter, compute_resume_state, resume_offset_from_part};
+use crate::transfer::{compute_resume_state, resume_offset_from_part, PartWriter};
 use crate::trust::PinStore;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -15,17 +15,39 @@ const CHUNK_SIZE: usize = 4096;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SessionMsg {
     Hello(Hello),
-    HelloAck { accepted: bool, reason: Option<String> },
-    FileRequest { path: String, resume_offset: u64 },
-    FileMeta { size: u64, sha256: String, chunks: Vec<ChunkMeta> },
-    Chunk { index: u64, offset: u64, data: Vec<u8>, sha256: String },
-    ChunkAck { index: u64 },
-    Done { sha256: String },
-    Error { message: String },
+    HelloAck {
+        accepted: bool,
+        reason: Option<String>,
+    },
+    FileRequest {
+        path: String,
+        resume_offset: u64,
+    },
+    FileMeta {
+        size: u64,
+        sha256: String,
+        chunks: Vec<ChunkMeta>,
+    },
+    Chunk {
+        index: u64,
+        offset: u64,
+        data: Vec<u8>,
+        sha256: String,
+    },
+    ChunkAck {
+        index: u64,
+    },
+    Done {
+        sha256: String,
+    },
+    Error {
+        message: String,
+    },
 }
 
 fn send_msg(conn: &mut dyn Connection, msg: &SessionMsg) -> TankResult<()> {
-    let json = serde_json::to_string(msg).map_err(|e| TankError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    let json = serde_json::to_string(msg)
+        .map_err(|e| TankError::Io(std::io::Error::other(e.to_string())))?;
     let bytes = json.as_bytes();
     conn.write_all(&(bytes.len() as u32).to_be_bytes())?;
     conn.write_all(bytes)?;
@@ -39,7 +61,12 @@ fn recv_msg(conn: &mut dyn Connection) -> TankResult<SessionMsg> {
     let len = u32::from_be_bytes(len_buf) as usize;
     let mut buf = vec![0u8; len];
     conn.read_exact(&mut buf)?;
-    serde_json::from_slice(&buf).map_err(|e| TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))
+    serde_json::from_slice(&buf).map_err(|e| {
+        TankError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            e.to_string(),
+        ))
+    })
 }
 
 /// Server side: accept a connection, handshake, send file.
@@ -54,16 +81,37 @@ pub fn serve_file(
     let msg = recv_msg(conn)?;
     let hello = match msg {
         SessionMsg::Hello(h) => h,
-        _ => return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "expected Hello"))),
+        _ => {
+            return Err(TankError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "expected Hello",
+            )))
+        }
     };
 
-    pin_store.verify(peer_id, network_scope, &hello.cert_fingerprint).map_err(|_| TankError::CertFingerprintMismatch)?;
+    pin_store
+        .verify(peer_id, network_scope, &hello.cert_fingerprint)
+        .map_err(|_| TankError::CertFingerprintMismatch)?;
 
-    send_msg(conn, &SessionMsg::HelloAck { accepted: true, reason: None })?;
+    send_msg(
+        conn,
+        &SessionMsg::HelloAck {
+            accepted: true,
+            reason: None,
+        },
+    )?;
 
     let (path, resume_offset) = match recv_msg(conn)? {
-        SessionMsg::FileRequest { path, resume_offset } => (path, resume_offset),
-        _ => return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "expected FileRequest"))),
+        SessionMsg::FileRequest {
+            path,
+            resume_offset,
+        } => (path, resume_offset),
+        _ => {
+            return Err(TankError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "expected FileRequest",
+            )))
+        }
     };
 
     let data = std::fs::read(file_path)?;
@@ -79,7 +127,12 @@ pub fn serve_file(
         use sha2::Digest;
         hasher.update(chunk_data);
         let sha = hex::encode(hasher.finalize());
-        chunks.push(ChunkMeta { index, offset, length: len as u64, sha256: sha });
+        chunks.push(ChunkMeta {
+            index,
+            offset,
+            length: len as u64,
+            sha256: sha,
+        });
         offset += len as u64;
         index += 1;
     }
@@ -89,25 +142,44 @@ pub fn serve_file(
     file_hasher.update(&data);
     let file_sha = hex::encode(file_hasher.finalize());
 
-    send_msg(conn, &SessionMsg::FileMeta { size, sha256: file_sha.clone(), chunks: chunks.clone() })?;
+    send_msg(
+        conn,
+        &SessionMsg::FileMeta {
+            size,
+            sha256: file_sha.clone(),
+            chunks: chunks.clone(),
+        },
+    )?;
 
     let start_index = if resume_offset > 0 {
-        chunks.iter().position(|c| c.offset >= resume_offset).unwrap_or(0)
+        chunks
+            .iter()
+            .position(|c| c.offset >= resume_offset)
+            .unwrap_or(0)
     } else {
         0
     };
 
     for chunk in &chunks[start_index..] {
-        let chunk_data = &data[chunk.offset as usize..(chunk.offset as usize + chunk.length as usize)];
-        send_msg(conn, &SessionMsg::Chunk {
-            index: chunk.index,
-            offset: chunk.offset,
-            data: chunk_data.to_vec(),
-            sha256: chunk.sha256.clone(),
-        })?;
+        let chunk_data =
+            &data[chunk.offset as usize..(chunk.offset as usize + chunk.length as usize)];
+        send_msg(
+            conn,
+            &SessionMsg::Chunk {
+                index: chunk.index,
+                offset: chunk.offset,
+                data: chunk_data.to_vec(),
+                sha256: chunk.sha256.clone(),
+            },
+        )?;
         match recv_msg(conn)? {
             SessionMsg::ChunkAck { index: ack_idx } if ack_idx == chunk.index => {}
-            _ => return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "expected ChunkAck"))),
+            _ => {
+                return Err(TankError::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "expected ChunkAck",
+                )))
+            }
         }
     }
 
@@ -131,27 +203,55 @@ pub fn fetch_file(
 
     match recv_msg(conn)? {
         SessionMsg::HelloAck { accepted: true, .. } => {}
-        SessionMsg::HelloAck { accepted: false, reason } => {
-            return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, reason.unwrap_or_default())));
+        SessionMsg::HelloAck {
+            accepted: false,
+            reason,
+        } => {
+            return Err(TankError::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                reason.unwrap_or_default(),
+            )));
         }
-        _ => return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "expected HelloAck"))),
+        _ => {
+            return Err(TankError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "expected HelloAck",
+            )))
+        }
     };
 
     let part = part_path(output_path, session_id);
     let resume_offset = resume_offset_from_part(&part);
 
-    send_msg(conn, &SessionMsg::FileRequest { path: output_path.to_string_lossy().to_string(), resume_offset })?;
+    send_msg(
+        conn,
+        &SessionMsg::FileRequest {
+            path: output_path.to_string_lossy().to_string(),
+            resume_offset,
+        },
+    )?;
 
     let (size, file_sha, chunks) = match recv_msg(conn)? {
-        SessionMsg::FileMeta { size, sha256, chunks } => (size, sha256, chunks),
-        _ => return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "expected FileMeta"))),
+        SessionMsg::FileMeta {
+            size,
+            sha256,
+            chunks,
+        } => (size, sha256, chunks),
+        _ => {
+            return Err(TankError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "expected FileMeta",
+            )))
+        }
     };
 
     let mut verified: Vec<u64> = Vec::new();
     if part.exists() {
         let mut writer_check = PartWriter::open(output_path, session_id)?;
         for chunk in &chunks {
-            let data = writer_check.read_range(chunk.offset, chunk.length as usize).ok();
+            let data = writer_check
+                .read_range(chunk.offset, chunk.length as usize)
+                .ok();
             if let Some(d) = data {
                 if PartWriter::verify_chunk(&d, &chunk.sha256) {
                     verified.push(chunk.index);
@@ -164,7 +264,12 @@ pub fn fetch_file(
     let mut writer = PartWriter::open(output_path, session_id)?;
     loop {
         match recv_msg(conn)? {
-            SessionMsg::Chunk { index, offset, data, sha256 } => {
+            SessionMsg::Chunk {
+                index,
+                offset,
+                data,
+                sha256,
+            } => {
                 if !PartWriter::verify_chunk(&data, &sha256) {
                     let _ = writer.abort();
                     return Err(TankError::ShaMismatch);
@@ -182,7 +287,7 @@ pub fn fetch_file(
             }
             SessionMsg::Error { message } => {
                 let _ = writer.abort();
-                return Err(TankError::Io(std::io::Error::new(std::io::ErrorKind::Other, message)));
+                return Err(TankError::Io(std::io::Error::other(message)));
             }
             _ => {}
         }
@@ -227,7 +332,15 @@ mod tests {
         let ps = pin_store_server.clone();
         let server_handle = thread::spawn(move || {
             let (mut conn, _) = listener.accept().unwrap();
-            serve_file(&mut conn, &src_clone, "peer-client", "server-fp", &ps, "localhost").unwrap();
+            serve_file(
+                &mut conn,
+                &src_clone,
+                "peer-client",
+                "server-fp",
+                &ps,
+                "localhost",
+            )
+            .unwrap();
         });
 
         let mut pin_store_client = PinStore::new();
@@ -245,7 +358,16 @@ mod tests {
             device_name: "test-client".into(),
             supports_clipboard: false,
         };
-        fetch_file(&mut conn, &dst, "sess-test", hello, &pin_store_client, "peer-server", "localhost").unwrap();
+        fetch_file(
+            &mut conn,
+            &dst,
+            "sess-test",
+            hello,
+            &pin_store_client,
+            "peer-server",
+            "localhost",
+        )
+        .unwrap();
 
         server_handle.join().unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), data);
@@ -284,7 +406,15 @@ mod tests {
         let ps = pin_store_server.clone();
         let server_handle = thread::spawn(move || {
             let (mut conn, _) = listener.accept().unwrap();
-            serve_file(&mut conn, &src_clone, "peer-client", "server-fp", &ps, "localhost").unwrap();
+            serve_file(
+                &mut conn,
+                &src_clone,
+                "peer-client",
+                "server-fp",
+                &ps,
+                "localhost",
+            )
+            .unwrap();
         });
 
         let mut pin_store_client = PinStore::new();
@@ -302,7 +432,16 @@ mod tests {
             device_name: "test-client".into(),
             supports_clipboard: false,
         };
-        fetch_file(&mut conn, &dst, "sess-resume", hello, &pin_store_client, "peer-server", "localhost").unwrap();
+        fetch_file(
+            &mut conn,
+            &dst,
+            "sess-resume",
+            hello,
+            &pin_store_client,
+            "peer-server",
+            "localhost",
+        )
+        .unwrap();
 
         server_handle.join().unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), data);

@@ -6,6 +6,8 @@ description = "TankDrop Windows shell (thin)"
 
 [dependencies]
 tankdrop-core = { path = "../../core" }
+sha2 = "0.10"
+hex = "0.4"
 
 [[bin]]
 name = "tankdrop-windows"

@@ -2,7 +2,7 @@
 
 use crate::errors::TankResult;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket, SocketAddr};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::time::Duration;
 
 /// A discovered peer on the network.
@@ -16,7 +16,13 @@ pub struct PeerInfo {
 
 /// Discovery trait: announce self and browse for peers.
 pub trait Discovery: Send + Sync {
-    fn announce(&self, peer_id: &str, port: u16, cert_fingerprint: &str, network_scope: &str) -> TankResult<()>;
+    fn announce(
+        &self,
+        peer_id: &str,
+        port: u16,
+        cert_fingerprint: &str,
+        network_scope: &str,
+    ) -> TankResult<()>;
     fn browse(&self, timeout: Duration) -> TankResult<Vec<PeerInfo>>;
 }
 
@@ -90,11 +96,19 @@ pub struct UdpBroadcastDiscovery {
 
 impl UdpBroadcastDiscovery {
     pub fn new(broadcast_addr: SocketAddr, listen_port: u16) -> Self {
-        Self { broadcast_addr, listen_port, browse_timeout: Duration::from_millis(200) }
+        Self {
+            broadcast_addr,
+            listen_port,
+            browse_timeout: Duration::from_millis(200),
+        }
     }
 
     pub fn with_timeout(broadcast_addr: SocketAddr, listen_port: u16, timeout: Duration) -> Self {
-        Self { broadcast_addr, listen_port, browse_timeout: timeout }
+        Self {
+            broadcast_addr,
+            listen_port,
+            browse_timeout: timeout,
+        }
     }
 
     /// Browse using the configured default timeout.
@@ -104,10 +118,19 @@ impl UdpBroadcastDiscovery {
 }
 
 impl Discovery for UdpBroadcastDiscovery {
-    fn announce(&self, peer_id: &str, port: u16, cert_fingerprint: &str, network_scope: &str) -> TankResult<()> {
+    fn announce(
+        &self,
+        peer_id: &str,
+        port: u16,
+        cert_fingerprint: &str,
+        network_scope: &str,
+    ) -> TankResult<()> {
         let socket = UdpSocket::bind("0.0.0.0:0")?;
         socket.set_broadcast(true)?;
-        let msg = format!("TANKDROP|{}|{}|{}|{}", peer_id, port, cert_fingerprint, network_scope);
+        let msg = format!(
+            "TANKDROP|{}|{}|{}|{}",
+            peer_id, port, cert_fingerprint, network_scope
+        );
         socket.send_to(msg.as_bytes(), self.broadcast_addr)?;
         Ok(())
     }
@@ -145,7 +168,9 @@ pub trait TransportSecurity: Send + Sync {
     fn peer_id(&self) -> &str;
     fn network_scope(&self) -> &str;
     fn verify_peer(&self, cert_fingerprint: &str) -> TankResult<()>;
-    fn is_enabled(&self) -> bool { false }
+    fn is_enabled(&self) -> bool {
+        false
+    }
 }
 
 /// No-op transport security (default, no TLS).
@@ -155,10 +180,18 @@ pub struct NoTransportSecurity {
 }
 
 impl TransportSecurity for NoTransportSecurity {
-    fn peer_id(&self) -> &str { &self.peer_id }
-    fn network_scope(&self) -> &str { &self.network_scope }
-    fn verify_peer(&self, _cert_fingerprint: &str) -> TankResult<()> { Ok(()) }
-    fn is_enabled(&self) -> bool { false }
+    fn peer_id(&self) -> &str {
+        &self.peer_id
+    }
+    fn network_scope(&self) -> &str {
+        &self.network_scope
+    }
+    fn verify_peer(&self, _cert_fingerprint: &str) -> TankResult<()> {
+        Ok(())
+    }
+    fn is_enabled(&self) -> bool {
+        false
+    }
 }
 /// mDNS discovery stub.
 ///
@@ -173,14 +206,30 @@ pub struct MdnsDiscovery {
     pub service_type: String,
 }
 
+impl Default for MdnsDiscovery {
+    fn default() -> Self {
+        Self {
+            service_type: "_tankdrop._tcp".to_string(),
+        }
+    }
+}
+
 impl MdnsDiscovery {
     pub fn new() -> Self {
-        Self { service_type: "_tankdrop._tcp".to_string() }
+        Self {
+            service_type: "_tankdrop._tcp".to_string(),
+        }
     }
 }
 
 impl Discovery for MdnsDiscovery {
-    fn announce(&self, _peer_id: &str, _port: u16, _cert_fingerprint: &str, _network_scope: &str) -> TankResult<()> {
+    fn announce(
+        &self,
+        _peer_id: &str,
+        _port: u16,
+        _cert_fingerprint: &str,
+        _network_scope: &str,
+    ) -> TankResult<()> {
         // Deferred: requires mdns-sd crate. Stub returns Ok.
         Ok(())
     }
@@ -199,13 +248,18 @@ mod tests {
     fn udp_broadcast_roundtrip() {
         let _bind_addr: SocketAddr = "127.0.0.1:19876".parse().unwrap();
         let disc = UdpBroadcastDiscovery::new("127.0.0.1:19877".parse().unwrap(), 19877);
-        disc.announce("peer-test", 9000, "fp123", "localhost").unwrap();
+        disc.announce("peer-test", 9000, "fp123", "localhost")
+            .unwrap();
         let _ = disc.browse(Duration::from_millis(50));
     }
 
     #[test]
     fn udp_configurable_timeout() {
-        let disc = UdpBroadcastDiscovery::with_timeout("127.0.0.1:19878".parse().unwrap(), 19878, Duration::from_millis(10));
+        let disc = UdpBroadcastDiscovery::with_timeout(
+            "127.0.0.1:19878".parse().unwrap(),
+            19878,
+            Duration::from_millis(10),
+        );
         assert_eq!(disc.browse_timeout, Duration::from_millis(10));
         let start = std::time::Instant::now();
         let _ = disc.browse_default();

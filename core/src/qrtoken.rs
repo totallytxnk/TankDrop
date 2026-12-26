@@ -32,11 +32,13 @@ pub struct QrTokenStore {
 impl QrTokenStore {
     pub fn issue(&self, id: TokenId, ttl_seconds: u64) {
         let now = now_seconds();
-        let token = QrToken { id: id.clone(), ttl_seconds, created_at: now, used: false };
-        self.tokens
-            .lock()
-            .unwrap()
-            .insert(id, token);
+        let token = QrToken {
+            id: id.clone(),
+            ttl_seconds,
+            created_at: now,
+            used: false,
+        };
+        self.tokens.lock().unwrap().insert(id, token);
     }
 
     /// Single-use consume: valid and unused returns true and marks used.
@@ -52,7 +54,12 @@ impl QrTokenStore {
     }
 
     pub fn is_used(&self, id: &str) -> bool {
-        self.tokens.lock().unwrap().get(id).map(|t| t.used).unwrap_or(false)
+        self.tokens
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|t| t.used)
+            .unwrap_or(false)
     }
 }
 
@@ -72,13 +79,23 @@ mod tests {
         let store = QrTokenStore::default();
         let now = 1000;
         store.issue("tok-1".to_string(), 300);
-        let tok = QrToken { id: "tok-1".to_string(), ttl_seconds: 300, created_at: now, used: false };
+        let tok = QrToken {
+            id: "tok-1".to_string(),
+            ttl_seconds: 300,
+            created_at: now,
+            used: false,
+        };
         assert!(tok.is_valid(now + 100));
     }
 
     #[test]
     fn token_expired_after_ttl() {
-        let tok = QrToken { id: "t".to_string(), ttl_seconds: 60, created_at: 1000, used: false };
+        let tok = QrToken {
+            id: "t".to_string(),
+            ttl_seconds: 60,
+            created_at: 1000,
+            used: false,
+        };
         assert!(!tok.is_valid(1100));
     }
 

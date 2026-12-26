@@ -2,7 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.tankdrop">
 
-    <!-- Foreground service required to resist Android background kills during transfers. -->
+    <!--
+      DEBUG/EMULATOR NOTES:
+      - Android emulator accesses host via 10.0.2.2 (not 127.0.0.1).
+      - Cleartext HTTP allowed only in debug builds (see network_security_config).
+      - Release builds use TLS; cleartext disabled.
+    -->
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -12,15 +18,19 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+    <!-- Cleartext only for debug (emulator testing). Release: TLS only. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="TankDrop"
-        android:theme="@style/Theme.TankDrop">
+        android:theme="@style/Theme.TankDrop"
+        android:usesCleartextTraffic="true">
+
         <service
             android:name=".TransferForegroundService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

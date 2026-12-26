@@ -16,6 +16,6 @@ pub mod trust;
 mod tests {
     #[test]
     fn core_smoke() {
-        assert!(true);
+        // smoke test: crate compiles
     }
 }

@@ -19,8 +19,8 @@ pub struct ChunkFrame {
 }
 
 mod base64_bytes {
+    use base64::{engine::general_purpose::STANDARD, Engine};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use base64::{Engine, engine::general_purpose::STANDARD};
 
     pub fn serialize<S: Serializer>(data: &[u8], s: S) -> Result<S::Ok, S::Error> {
         STANDARD.encode(data).serialize(s)
@@ -87,9 +87,24 @@ mod tests {
 
     fn chunks() -> Vec<ChunkMeta> {
         vec![
-            ChunkMeta { index: 0, offset: 0, length: 100, sha256: "a".into() },
-            ChunkMeta { index: 1, offset: 100, length: 100, sha256: "b".into() },
-            ChunkMeta { index: 2, offset: 200, length: 50, sha256: "c".into() },
+            ChunkMeta {
+                index: 0,
+                offset: 0,
+                length: 100,
+                sha256: "a".into(),
+            },
+            ChunkMeta {
+                index: 1,
+                offset: 100,
+                length: 100,
+                sha256: "b".into(),
+            },
+            ChunkMeta {
+                index: 2,
+                offset: 200,
+                length: 50,
+                sha256: "c".into(),
+            },
         ]
     }
 

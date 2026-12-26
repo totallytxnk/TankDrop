@@ -1,0 +1,73 @@
+// TankDrop UniFFI interface definition.
+// Place at: apps/android/src/main/jniLibs/ or core/src/tankdrop.udl
+// Generate Kotlin bindings: uniffi-bindgen generate --language kotlin tankdrop.udl
+// Build Rust lib: cargo build --target aarch64-linux-android (requires NDK)
+
+namespace tankdrop {
+    // Peer discovery
+    interface Discovery {
+        [Throws=TankError]
+        sequence<PeerInfo> browse(u64 timeout_ms);
+
+        [Throws=TankError]
+        void announce(string peer_id, u16 port, string cert_fingerprint, string network_scope);
+    };
+
+    // Scoped pin management
+    interface PinStore {
+        void pin(string peer_id, string cert_fingerprint, string network_scope);
+        [Throws=TankError]
+        void verify(string peer_id, string network_scope, string cert_fingerprint);
+        boolean is_pinned(string peer_id, string network_scope);
+        void remove(string peer_id, string network_scope);
+    };
+
+    // Chunked transfer with progress
+    interface TransferEngine {
+        [Throws=TankError]
+        void serve_file(string file_path, string peer_id, string cert_fingerprint, string network_scope, u64 resume_offset);
+
+        [Throws=TankError]
+        void fetch_file(string output_path, string session_id, Hello hello, string peer_id, string network_scope);
+
+        f64 progress(); // 0.0 - 1.0
+    };
+
+    // QR fallback session control
+    interface FallbackSession {
+        string issue_token(u32 ttl_seconds);
+        boolean consume_token(string token, u64 now);
+        boolean is_used(string token);
+        string download_url(string token, string filename);
+    };
+};
+
+// Data types
+dictionary PeerInfo {
+    string peer_id;
+    string addr;
+    string cert_fingerprint;
+    string network_scope;
+};
+
+dictionary Hello {
+    u32 protocol_version;
+    string cert_fingerprint;
+    string device_name;
+    boolean supports_clipboard;
+};
+
+enum TankError {
+    "DiscoveryTimeout",
+    "InterfaceFlip",
+    "CertFingerprintMismatch",
+    "TrustScopeMismatch",
+    "Io",
+    "ShaMismatch",
+    "ChunkOutOfOrder",
+    "QrTokenInvalid",
+    "QrTokenExpired",
+    "QrTokenAlreadyUsed",
+    "Cancelled",
+    "AndroidBackgroundKilled",
+};

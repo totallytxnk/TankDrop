@@ -20,8 +20,13 @@ impl PartWriter {
             .create(true)
             .read(true)
             .write(true)
+            .truncate(false)
             .open(&part_path)?;
-        Ok(Self { part_path, final_path: final_path.to_path_buf(), file })
+        Ok(Self {
+            part_path,
+            final_path: final_path.to_path_buf(),
+            file,
+        })
     }
 
     /// Write a chunk at the given offset.
@@ -78,10 +83,20 @@ impl PartWriter {
         }
         // Fallback: copy to temp in destination dir, fsync, atomic rename.
         let dest_dir = self.final_path.parent().unwrap_or_else(|| Path::new("."));
-        let temp_name = format!(".{}.tmp", self.final_path.file_name().unwrap_or_default().to_string_lossy());
+        let temp_name = format!(
+            ".{}.tmp",
+            self.final_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+        );
         let temp_path = dest_dir.join(temp_name);
         let mut src = File::open(&self.part_path)?;
-        let mut dst = OpenOptions::new().create(true).write(true).truncate(true).open(&temp_path)?;
+        let mut dst = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&temp_path)?;
         std::io::copy(&mut src, &mut dst)?;
         dst.flush()?;
         dst.sync_all()?;
@@ -99,7 +114,10 @@ impl PartWriter {
 
 /// Compute resume state: returns the byte offset up to which all contiguous
 /// chunks have been written and verified in the part file.
-pub fn compute_resume_state(chunks: &[tankdrop_proto::manifest::ChunkMeta], verified: &[u64]) -> u64 {
+pub fn compute_resume_state(
+    chunks: &[tankdrop_proto::manifest::ChunkMeta],
+    verified: &[u64],
+) -> u64 {
     tankdrop_proto::framing::compute_resume_offset(chunks, verified)
 }
 
@@ -115,7 +133,9 @@ pub fn verify_file_sha256(path: &Path, expected: &str) -> TankResult<bool> {
     let mut buf = [0u8; 8192];
     loop {
         let n = file.read(&mut buf)?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()) == expected)
@@ -173,7 +193,10 @@ mod tests {
         let mut w = PartWriter::open(&final_path, "sess-2").unwrap();
         w.write_chunk(0, b"corrupt").unwrap();
         w.abort().unwrap();
-        assert!(!final_path.exists(), "final file must not exist after abort");
+        assert!(
+            !final_path.exists(),
+            "final file must not exist after abort"
+        );
         let part = crate::part::part_path(&final_path, "sess-2");
         assert!(!part.exists(), "part file removed on abort");
     }
@@ -182,8 +205,18 @@ mod tests {
     fn resume_state_calculation() {
         use tankdrop_proto::manifest::ChunkMeta;
         let chunks = vec![
-            ChunkMeta { index: 0, offset: 0, length: 4, sha256: "a".into() },
-            ChunkMeta { index: 1, offset: 4, length: 4, sha256: "b".into() },
+            ChunkMeta {
+                index: 0,
+                offset: 0,
+                length: 4,
+                sha256: "a".into(),
+            },
+            ChunkMeta {
+                index: 1,
+                offset: 4,
+                length: 4,
+                sha256: "b".into(),
+            },
         ];
         assert_eq!(compute_resume_state(&chunks, &[0]), 4);
         assert_eq!(compute_resume_state(&chunks, &[0, 1]), 8);

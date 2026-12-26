@@ -13,8 +13,18 @@ pub struct FallbackResponse {
 }
 
 impl FallbackResponse {
-    pub fn new(status: u16, status_text: &'static str, content_type: &'static str, body: Vec<u8>) -> Self {
-        Self { status, status_text, content_type, body }
+    pub fn new(
+        status: u16,
+        status_text: &'static str,
+        content_type: &'static str,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            status,
+            status_text,
+            content_type,
+            body,
+        }
     }
 }
 
@@ -26,12 +36,20 @@ pub struct FallbackHandler {
 
 impl FallbackHandler {
     pub fn new(token_store: QrTokenStore, root_dir: PathBuf) -> Self {
-        Self { token_store, root_dir }
+        Self {
+            token_store,
+            root_dir,
+        }
     }
 
     /// Validate a token and resolve a safe file path.
     /// Returns Ok(path) if valid, or an error with the appropriate HTTP status.
-    pub fn validate_and_resolve(&self, token: Option<&str>, file: Option<&str>, now: u64) -> Result<PathBuf, u16> {
+    pub fn validate_and_resolve(
+        &self,
+        token: Option<&str>,
+        file: Option<&str>,
+        now: u64,
+    ) -> Result<PathBuf, u16> {
         // Missing token → 401
         let token = token.ok_or(401u16)?;
 
@@ -83,12 +101,23 @@ impl FallbackHandler {
     }
 
     /// Handle an HTTP request line and return a response.
-    pub fn handle(&self, _method: &str, path: &str, query: Option<&str>, now: u64) -> FallbackResponse {
+    pub fn handle(
+        &self,
+        _method: &str,
+        path: &str,
+        query: Option<&str>,
+        now: u64,
+    ) -> FallbackResponse {
         // Parse query params
         let params = parse_query(query.unwrap_or(""));
 
         if path == "/" || path == "/index.html" {
-            return FallbackResponse::new(200, "OK", "text/html", FALLBACK_HTML.as_bytes().to_vec());
+            return FallbackResponse::new(
+                200,
+                "OK",
+                "text/html",
+                FALLBACK_HTML.as_bytes().to_vec(),
+            );
         }
 
         if path == "/download" {
@@ -96,17 +125,39 @@ impl FallbackHandler {
             let file = params.get("file").map(|s| s.as_str());
 
             match self.validate_and_resolve(token, file, now) {
-                Ok(safe_path) => {
-                    match std::fs::read(&safe_path) {
-                        Ok(data) => FallbackResponse::new(200, "OK", "application/octet-stream", data),
-                        Err(_) => FallbackResponse::new(404, "Not Found", "text/plain", b"Not Found".to_vec()),
+                Ok(safe_path) => match std::fs::read(&safe_path) {
+                    Ok(data) => FallbackResponse::new(200, "OK", "application/octet-stream", data),
+                    Err(_) => {
+                        FallbackResponse::new(404, "Not Found", "text/plain", b"Not Found".to_vec())
                     }
+                },
+                Err(401) => FallbackResponse::new(
+                    401,
+                    "Unauthorized",
+                    "text/plain",
+                    b"Missing token".to_vec(),
+                ),
+                Err(403) => {
+                    FallbackResponse::new(403, "Forbidden", "text/plain", b"Forbidden".to_vec())
                 }
-                Err(401) => FallbackResponse::new(401, "Unauthorized", "text/plain", b"Missing token".to_vec()),
-                Err(403) => FallbackResponse::new(403, "Forbidden", "text/plain", b"Forbidden".to_vec()),
-                Err(410) => FallbackResponse::new(410, "Gone", "text/plain", b"Token expired or invalid".to_vec()),
-                Err(400) => FallbackResponse::new(400, "Bad Request", "text/plain", b"Missing file param".to_vec()),
-                Err(_) => FallbackResponse::new(500, "Internal Server Error", "text/plain", b"Error".to_vec()),
+                Err(410) => FallbackResponse::new(
+                    410,
+                    "Gone",
+                    "text/plain",
+                    b"Token expired or invalid".to_vec(),
+                ),
+                Err(400) => FallbackResponse::new(
+                    400,
+                    "Bad Request",
+                    "text/plain",
+                    b"Missing file param".to_vec(),
+                ),
+                Err(_) => FallbackResponse::new(
+                    500,
+                    "Internal Server Error",
+                    "text/plain",
+                    b"Error".to_vec(),
+                ),
             }
         } else {
             FallbackResponse::new(404, "Not Found", "text/plain", b"Not Found".to_vec())
@@ -123,10 +174,7 @@ fn parse_query(query: &str) -> std::collections::HashMap<String, String> {
     for pair in query.split('&') {
         let mut parts = pair.splitn(2, '=');
         if let (Some(k), Some(v)) = (parts.next(), parts.next()) {
-            map.insert(
-                url_decode(k),
-                url_decode(v),
-            );
+            map.insert(url_decode(k), url_decode(v));
         }
     }
     map
@@ -201,9 +249,9 @@ const FALLBACK_HTML: &str = r#"<!doctype html>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::qrtoken::QrTokenStore;
     use std::fs;
-use crate::qrtoken::QrTokenStore;
-use std::path::PathBuf;
+    use std::path::PathBuf;
 
     fn tmpdir(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("tankdrop-fallback-{}", name));
@@ -233,7 +281,12 @@ use std::path::PathBuf;
         let (handler, _dir) = make_handler();
         handler.token_store().issue("tok-exp".to_string(), 60);
         // Consume with a far-future now → expired
-        let resp = handler.handle("GET", "/download", Some("token=tok-exp&file=test.txt"), u64::MAX);
+        let resp = handler.handle(
+            "GET",
+            "/download",
+            Some("token=tok-exp&file=test.txt"),
+            u64::MAX,
+        );
         assert_eq!(resp.status, 410);
     }
 
@@ -243,10 +296,20 @@ use std::path::PathBuf;
         handler.token_store().issue("tok-used".to_string(), 300);
         let now = 1000;
         // First request consumes the token
-        let resp1 = handler.handle("GET", "/download", Some("token=tok-used&file=test.txt"), now);
+        let resp1 = handler.handle(
+            "GET",
+            "/download",
+            Some("token=tok-used&file=test.txt"),
+            now,
+        );
         assert_eq!(resp1.status, 200);
         // Second request with same token → 403 (already consumed)
-        let resp2 = handler.handle("GET", "/download", Some("token=tok-used&file=test.txt"), now + 1);
+        let resp2 = handler.handle(
+            "GET",
+            "/download",
+            Some("token=tok-used&file=test.txt"),
+            now + 1,
+        );
         assert_eq!(resp2.status, 403);
     }
 
@@ -264,7 +327,12 @@ use std::path::PathBuf;
         let (handler, _dir) = make_handler();
         handler.token_store().issue("tok-pt".to_string(), 300);
         // Attempt path traversal
-        let resp = handler.handle("GET", "/download", Some("token=tok-pt&file=../etc/passwd"), 1000);
+        let resp = handler.handle(
+            "GET",
+            "/download",
+            Some("token=tok-pt&file=../etc/passwd"),
+            1000,
+        );
         assert_eq!(resp.status, 403);
     }
 
@@ -272,14 +340,24 @@ use std::path::PathBuf;
     fn path_traversal_backslash_rejected() {
         let (handler, _dir) = make_handler();
         handler.token_store().issue("tok-pt2".to_string(), 300);
-        let resp = handler.handle("GET", "/download", Some("token=tok-pt2&file=..\\windows\\system32"), 1000);
+        let resp = handler.handle(
+            "GET",
+            "/download",
+            Some("token=tok-pt2&file=..\\windows\\system32"),
+            1000,
+        );
         assert_eq!(resp.status, 403);
     }
 
     #[test]
     fn invalid_token_returns_410() {
         let (handler, _dir) = make_handler();
-        let resp = handler.handle("GET", "/download", Some("token=nonexistent&file=test.txt"), 1000);
+        let resp = handler.handle(
+            "GET",
+            "/download",
+            Some("token=nonexistent&file=test.txt"),
+            1000,
+        );
         assert_eq!(resp.status, 410);
     }
 
